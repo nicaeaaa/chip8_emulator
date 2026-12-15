@@ -22,8 +22,9 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    for (int i = 0; i < 100; ++i) chip8.emulateCycle();
-
+    for (int frame = 0; frame < 600; ++frame) {
+        for (int i = 0; i < 100; ++i) chip8.emulateCycle();
+    }
     const uint8_t* gfx = chip8.getGraphics();
     for (unsigned y = 0; y < GFX_HEIGHT; ++y) {
         for (unsigned x = 0; x < GFX_WIDTH; ++x)

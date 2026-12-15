@@ -14,6 +14,7 @@ public:
     void emulateCycle();
     bool loadRom(const uint8_t* data, std::size_t size);
     const uint8_t* getGraphics() const { return gfx; };
+    void tickTimers(); // so timers dont change every instruction
 
 private:
     void fetchOpcode();
@@ -36,6 +37,6 @@ private:
     uint8_t soundTimer;
 
     std::default_random_engine randGen;
-    std::uniform_int_distribution<uint8_t> randDist{0, 255};
+    std::uniform_int_distribution<unsigned> randDist{0, 255};
 
 };

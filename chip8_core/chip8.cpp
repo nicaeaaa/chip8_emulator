@@ -52,6 +52,14 @@ Chip8::Chip8(uint32_t seed): randGen(seed), randDist{0, 255} {
 void Chip8::emulateCycle() {
     fetchOpcode();
     decodeAndExecuteOpcode();
+
+    // if (delayTimer > 0) {
+    //     --delayTimer;
+    // }
+
+    // if (soundTimer > 0) {
+    //     --soundTimer;
+    // }
 }
 
 void Chip8::fetchOpcode() {
@@ -62,7 +70,7 @@ void Chip8::fetchOpcode() {
 void Chip8::decodeAndExecuteOpcode() {
     // Decode and execute the opcode
 
-    switch (opcode & 0xF000) { //goal: 0x00E0 0x00EE, 1NNN, 6XNN, 7XNN, ANNN, DXYN
+    switch (opcode & 0xF000) {
         case 0x0000:
             switch (opcode & 0x00FF) {
                 case 0x00E0: // 00E0: Clear the display
@@ -86,6 +94,39 @@ void Chip8::decodeAndExecuteOpcode() {
             // printf("Jumping to address: 0x%X\n", pc);
             break;
 
+        case 0x2000:  //2NNN: call to subroutine at NNN
+            stack[sp] = pc;
+            ++sp;
+            pc = opcode & 0x0FFF;
+            break;
+
+        case 0x3000: { //skip next instruction if Vx == NN
+                uint8_t vx = (opcode & 0x0F00) >> 8;
+                uint8_t nn = opcode & 0x00FF;
+                if (V[vx] == nn) {
+                    pc += 2; // Skip the next instruction
+                }
+        }
+        break;
+
+        case 0x4000: { //skip next instruction if Vx != NN
+            uint8_t vx = (opcode & 0x0F00) >> 8;
+            uint8_t nn = opcode & 0x00FF;
+            if (V[vx] != nn) {
+                pc += 2; // Skip the next instruction
+            }
+        }
+        break;
+
+        case 0x5000: { //skip next instruction if Vx == Vy
+            uint8_t vx = (opcode & 0x0F00) >> 8;
+            uint8_t vy = (opcode & 0x00F0) >> 4;
+            if (V[vx] == V[vy]) {
+                pc += 2; // Skip the next instruction   
+            }
+        }
+        break;
+
         case 0x6000: { // 6XNN: set register vx to NN
             uint8_t vx = (opcode & 0x0F00) >> 8;
             uint8_t nn = opcode & 0x00FF;
@@ -100,9 +141,128 @@ void Chip8::decodeAndExecuteOpcode() {
         }
         break;
 
+        //Arithmetic and logic operations
+        case 0x8000: {
+            switch (opcode & 0x000F) {
+                case 0x0000: { // 8XY0: Set Vx = Vy
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t vy = (opcode & 0x00F0) >> 4;
+                    V[vx] = V[vy];
+                }
+                break;
+
+                case 0x0001: { // 8XY1: OR Vx Vy
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t vy = (opcode & 0x00F0) >> 4;
+                    V[vx] = V[vx] | V[vy];
+                }
+                break;
+
+                case 0x0002: { // 8XY2: AND Vx Vy
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t vy = (opcode & 0x00F0) >> 4;
+                    V[vx] = V[vx] & V[vy];
+                }
+                break;
+
+                case 0x0003: { // 8XY3 XOR Vx Vy
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t vy = (opcode & 0x00F0) >> 4;
+                    V[vx] = V[vx] ^ V[vy];
+                }
+                break;
+
+                case 0x0004: { // 8XY4 ADD Vx Vy
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t vy = (opcode & 0x00F0) >> 4;
+                    uint8_t borrow;
+
+                    uint16_t sum = V[vx] + V[vy];
+                    if (sum > 255) {
+                        borrow = 1;
+                    }
+                    else {
+                        borrow = 0;
+                    }
+
+                    V[vx] = sum & 0x00FF;
+                    V[0xF] = borrow;
+                }
+                break;
+
+                case 0x0005: { // 8XY5 SUB Vx Vy
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t vy = (opcode & 0x00F0) >> 4;
+                    uint8_t borrow;
+
+                    if (V[vx] >= V[vy]) {
+                        borrow = 1;
+                    }
+                    else {
+                        borrow = 0;
+                    }
+                    V[vx] = V[vx] - V[vy];
+                    V[0xF] = borrow;
+                }
+                break;
+
+                case 0x0006: { // 8XY6 SHR(Right shift 1) Vx 
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t borrow = (V[vx] & 0x0001);
+                    V[vx] >>= 1;
+                    V[0xF] = borrow;
+                }
+                break;
+
+                case 0x0007: { // 8XY7 SUBN Vx Vy
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t vy = (opcode & 0x00F0) >> 4;
+                    uint8_t borrow;
+                    if (V[vx] <= V[vy]) {
+                        borrow = 1;
+                    }
+                    else {
+                        borrow = 0;
+                    }
+                    V[vx] = V[vy] - V[vx];
+                    V[0xF] = borrow;
+                }
+                break;
+
+                case 0x000E: { // 8XYE SHL(Left shift 1) Vx
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t borrow = (V[vx] & ~0x007F) >> 7;
+                    V[vx] <<=1;
+                    V[0xF] = borrow;
+                }
+                break;
+            }
+        }
+        break;
+
+        case 0x9000: { //skip next instruction if Vx != Vy
+            uint8_t vx = (opcode & 0x0F00) >> 8;
+            uint8_t vy = (opcode & 0x00F0) >> 4;
+            if (V[vx] != V[vy]) {
+                pc += 2; // Skip the next instruction   
+            }
+        }
+        break;
+
         case 0xA000: { // ANNN: set index register I to address NNN
             uint16_t nnn = opcode & 0x0FFF;
             I = nnn;
+        }
+        break;
+
+        case 0xB000: { // BNNN: jump V0 address
+            pc = (opcode & 0x0FFF) + V[0x0];
+        }
+        break;
+
+        case 0xC000: { // CXNN: RND Vx, byte
+            uint8_t vx = (opcode & 0x0F00) >> 8;
+            V[vx] = randDist(randGen) & (opcode & 0x00FF);
         }
         break;
 
@@ -133,6 +293,76 @@ void Chip8::decodeAndExecuteOpcode() {
             }
         }
         break;
+
+        case 0xF000: {
+            switch (opcode & 0x00FF) {
+                case 0x0007: { // Load Vx = DT
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    V[vx] = delayTimer;
+                }
+                break;
+
+                //0x000A is key presses
+
+                case 0x0015: {
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+
+                    delayTimer = V[vx];
+                }
+                break;
+
+                case 0x0018: {
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+
+                    soundTimer = V[vx];
+                }
+                break;
+
+                case 0x001E: {
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    I = I + V[vx];
+                }
+                break;
+
+                case 0x0029: {
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    // change from (V[vx] << 2) + V[vx] to (V[vx] & 0xF) * 5 so value above 0xF doesnt go outside the font
+                    I = FONTSET_START_ADDRESS + (V[vx] & 0xF) * 5; // add fontset start address (0x50) since its not at 0x0
+                }
+                break;
+
+                case 0x0033: {
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t val = V[vx];
+
+                    memory[I + 2] = val % 10;
+                    val /= 10;
+
+                    memory[I + 1] = val % 10;
+                    val /= 10;
+
+                    memory[I] = val % 10;
+                }
+                break;
+
+                // implement before test: 0xFX55 and 0xFX65
+                case 0x0055: { // LD[I] Vx, save V0-Vx to memory at I
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    for (int i = 0; i <= vx; ++i) {
+                        memory[i + I] = V[i];
+                    }
+                }
+                break;
+
+                case 0x0065: { // LD Vx [I], load I to V0-Vx
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    for (int i = 0; i <= vx; ++i) {
+                        V[i] = memory[i + I];
+                    }
+                }
+                break;
+            }
+        }
     }
 }
 
@@ -146,6 +376,17 @@ bool Chip8::loadRom(const uint8_t* data, std::size_t size) {
 
     std::memcpy(&memory[PROGRAM_START_ADDRESS], data, size);
     return true;
+}
+
+//a function to decrement timers
+void Chip8::tickTimers() {
+    if (delayTimer > 0) {
+        --delayTimer;
+    }
+
+    if (soundTimer > 0) {
+        --soundTimer;
+    }
 }
 
 //reset memory and registers and clear the display
