@@ -1,3 +1,0 @@
-C:/Users/Josh/Documents/chip8_root/build/CMakeFiles/my_app.dir
-C:/Users/Josh/Documents/chip8_root/build/CMakeFiles/edit_cache.dir
-C:/Users/Josh/Documents/chip8_root/build/CMakeFiles/rebuild_cache.dir
