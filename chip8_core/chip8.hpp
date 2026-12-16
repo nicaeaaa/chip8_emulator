@@ -13,6 +13,7 @@ public:
     Chip8(uint32_t seed);
     void emulateCycle();
     bool loadRom(const uint8_t* data, std::size_t size);
+    uint8_t keypad[16]{};
     const uint8_t* getGraphics() const { return gfx; };
     void tickTimers(); // so timers dont change every instruction
 

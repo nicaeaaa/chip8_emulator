@@ -294,6 +294,31 @@ void Chip8::decodeAndExecuteOpcode() {
         }
         break;
 
+        case 0xE000: {
+            switch (opcode & 0x00FF) {
+                case 0x009E: { // SKIP if Vx = key
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t k = V[vx];
+
+                    if (keypad[k] != 0) {
+                        pc += 2;
+                    }
+                }
+                break;
+
+                case 0x00A1: { // SKIP if Vx != key
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t k = V[vx];
+
+                    if (keypad[k] == 0) {
+                        pc += 2;
+                    }
+                }
+                break;
+            }
+        }
+        break;
+
         case 0xF000: {
             switch (opcode & 0x00FF) {
                 case 0x0007: { // Load Vx = DT
@@ -303,6 +328,24 @@ void Chip8::decodeAndExecuteOpcode() {
                 break;
 
                 //0x000A is key presses
+                case 0x000A: { //LD Vx, K
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+
+                    bool key_pressed = false;
+
+                    for (int i = 0; i < 16; ++i) {
+                        if (keypad[i] != 0) {
+                            V[vx] = i;
+                            key_pressed = true;
+                        } 
+                    }
+
+                    if (!key_pressed) {
+                        pc -= 2;
+                    }
+
+                }
+                break;
 
                 case 0x0015: {
                     uint8_t vx = (opcode & 0x0F00) >> 8;
@@ -363,6 +406,7 @@ void Chip8::decodeAndExecuteOpcode() {
                 break;
             }
         }
+        break;
     }
 }
 
