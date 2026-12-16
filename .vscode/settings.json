@@ -1,5 +1,6 @@
 {
     "github.copilot.nextEditSuggestions.extendedRange": false,
     "github.copilot.nextEditSuggestions.fixes": true,
-    "github.copilot.nextEditSuggestions.enabled": false
+    "github.copilot.nextEditSuggestions.enabled": false,
+    "cmake.sourceDirectory": "C:/Users/Josh/Documents/chip8_root/chip8_core"
 }

@@ -13,8 +13,8 @@ public:
     Chip8(uint32_t seed);
     void emulateCycle();
     bool loadRom(const uint8_t* data, std::size_t size);
-    uint8_t keypad[16]{};
     const uint8_t* getGraphics() const { return gfx; };
+    void setKey(uint8_t key, bool pressed) { if (key < 16) keypad[key] = pressed; }
     void tickTimers(); // so timers dont change every instruction
 
 private:
@@ -31,6 +31,10 @@ private:
 
     uint16_t stack[STACK_SIZE]{};
     uint8_t sp;
+
+    uint8_t keypad[16]{};
+    bool waitingKey = false;
+    uint8_t waitKeyIdx = 0;
 
     uint8_t gfx[GFX_WIDTH * GFX_HEIGHT]{};
 

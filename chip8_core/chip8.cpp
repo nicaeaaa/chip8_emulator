@@ -80,6 +80,7 @@ void Chip8::decodeAndExecuteOpcode() {
                     break;
 
                 case 0x00EE: // 00EE: Return from subroutine
+                    // if (sp == 0) return; 
                     --sp;
                     pc = stack[sp];
                     break;
@@ -155,6 +156,8 @@ void Chip8::decodeAndExecuteOpcode() {
                     uint8_t vx = (opcode & 0x0F00) >> 8;
                     uint8_t vy = (opcode & 0x00F0) >> 4;
                     V[vx] = V[vx] | V[vy];
+                    //VF_reset: QUIRKS
+                    V[0xF] = 0;
                 }
                 break;
 
@@ -162,6 +165,8 @@ void Chip8::decodeAndExecuteOpcode() {
                     uint8_t vx = (opcode & 0x0F00) >> 8;
                     uint8_t vy = (opcode & 0x00F0) >> 4;
                     V[vx] = V[vx] & V[vy];
+                    //VF_reset: QUIRKS
+                    V[0xF] = 0;
                 }
                 break;
 
@@ -169,6 +174,8 @@ void Chip8::decodeAndExecuteOpcode() {
                     uint8_t vx = (opcode & 0x0F00) >> 8;
                     uint8_t vy = (opcode & 0x00F0) >> 4;
                     V[vx] = V[vx] ^ V[vy];
+                    //VF_reset: QUIRKS
+                    V[0xF] = 0;
                 }
                 break;
 
@@ -208,7 +215,12 @@ void Chip8::decodeAndExecuteOpcode() {
 
                 case 0x0006: { // 8XY6 SHR(Right shift 1) Vx 
                     uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t vy = (opcode & 0x00F0) >> 4;
+                    // Shifting: QUIRKS
+                    V[vx] = V[vy];
+
                     uint8_t borrow = (V[vx] & 0x0001);
+
                     V[vx] >>= 1;
                     V[0xF] = borrow;
                 }
@@ -231,7 +243,12 @@ void Chip8::decodeAndExecuteOpcode() {
 
                 case 0x000E: { // 8XYE SHL(Left shift 1) Vx
                     uint8_t vx = (opcode & 0x0F00) >> 8;
+                    uint8_t vy = (opcode & 0x00F0) >> 4;
+                    // Shifting: QUIRKS
+                    V[vx] = V[vy];
+
                     uint8_t borrow = (V[vx] & ~0x007F) >> 7;
+ 
                     V[vx] <<=1;
                     V[0xF] = borrow;
                 }
@@ -267,21 +284,23 @@ void Chip8::decodeAndExecuteOpcode() {
         break;
 
         case 0xD000: { //DXYN: draw Vx, Vy, 
-            uint8_t vx = V[(opcode & 0x0F00) >> 8];
-            uint8_t vy = V[(opcode & 0x00F0) >> 4];
+            uint8_t vx = V[(opcode & 0x0F00) >> 8] % GFX_WIDTH;
+            uint8_t vy = V[(opcode & 0x00F0) >> 4] % GFX_HEIGHT;
             uint8_t height = opcode & 0x000F;
             uint8_t pixel;
 
             V[0xF] = 0; // Reset VF (collision flag)
 
             for (int yline = 0; yline < height; ++yline) {
+                if (vy + yline >= GFX_HEIGHT) break;
+
                 pixel = memory[I + yline];
 
                 for (int xline = 0; xline < 8; ++xline) {
+                    if (vx + xline >= GFX_WIDTH) break;
+
                     if ((pixel & (0x80 >> xline)) != 0) { // Check if the pixel is set
-                        int x = (vx + xline) % GFX_WIDTH;
-                        int y = (vy + yline) % GFX_HEIGHT;
-                        int index = x + (y * GFX_WIDTH);
+                        int index = (vx + xline) + (vy + yline) * GFX_WIDTH;
                         
                         if (gfx[index] == 1) {
                             V[0xF] = 1; // Set VF to 1 if there is a collision
@@ -300,7 +319,7 @@ void Chip8::decodeAndExecuteOpcode() {
                     uint8_t vx = (opcode & 0x0F00) >> 8;
                     uint8_t k = V[vx];
 
-                    if (keypad[k] != 0) {
+                    if (keypad[k & 0xF] != 0) {
                         pc += 2;
                     }
                 }
@@ -310,7 +329,7 @@ void Chip8::decodeAndExecuteOpcode() {
                     uint8_t vx = (opcode & 0x0F00) >> 8;
                     uint8_t k = V[vx];
 
-                    if (keypad[k] == 0) {
+                    if (keypad[k & 0xF] == 0) {
                         pc += 2;
                     }
                 }
@@ -330,20 +349,23 @@ void Chip8::decodeAndExecuteOpcode() {
                 //0x000A is key presses
                 case 0x000A: { //LD Vx, K
                     uint8_t vx = (opcode & 0x0F00) >> 8;
-
-                    bool key_pressed = false;
-
-                    for (int i = 0; i < 16; ++i) {
-                        if (keypad[i] != 0) {
-                            V[vx] = i;
-                            key_pressed = true;
-                        } 
+                    if (!waitingKey) {
+                        for (int i = 0; i < 16; ++i) {
+                            if (keypad[i]) {
+                                waitKeyIdx = i;
+                                waitingKey = true;
+                                break;
+                            }
+                        }
                     }
 
-                    if (!key_pressed) {
+                    if (waitingKey && !keypad[waitKeyIdx]) {
+                        V[vx] = waitKeyIdx;
+                        waitingKey = false;
+                    }
+                    else {
                         pc -= 2;
                     }
-
                 }
                 break;
 
@@ -388,12 +410,13 @@ void Chip8::decodeAndExecuteOpcode() {
                 }
                 break;
 
-                // implement before test: 0xFX55 and 0xFX65
                 case 0x0055: { // LD[I] Vx, save V0-Vx to memory at I
                     uint8_t vx = (opcode & 0x0F00) >> 8;
                     for (int i = 0; i <= vx; ++i) {
                         memory[i + I] = V[i];
                     }
+                    // MEMORY: QUIRKS
+                    I += vx + 1;
                 }
                 break;
 
@@ -402,6 +425,8 @@ void Chip8::decodeAndExecuteOpcode() {
                     for (int i = 0; i <= vx; ++i) {
                         V[i] = memory[i + I];
                     }
+                    // MEMORY: QUIRKS
+                    I += vx + 1;
                 }
                 break;
             }
@@ -439,6 +464,8 @@ void Chip8::reset() {
     I = 0;
     opcode = 0;
     sp = 0;
+
+    waitingKey = false;
 
     // Clear the display
     for (int i = 0; i < GFX_WIDTH * GFX_HEIGHT; ++i) {
