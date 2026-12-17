@@ -13,6 +13,7 @@ public:
     Chip8(uint32_t seed);
     void emulateCycle();
     bool loadRom(const uint8_t* data, std::size_t size);
+    void reset();
     const uint8_t* getGraphics() const { return gfx; };
     void setKey(uint8_t key, bool pressed) { if (key < 16) keypad[key] = pressed; }
     void tickTimers(); // so timers dont change every instruction
@@ -20,7 +21,6 @@ public:
 private:
     void fetchOpcode();
     void decodeAndExecuteOpcode();
-    void reset();
 
     uint8_t memory[MEMORY_SIZE]{};
     uint8_t V[REGISTER_COUNT]{}; //registers    
@@ -37,6 +37,7 @@ private:
     uint8_t waitKeyIdx = 0;
 
     uint8_t gfx[GFX_WIDTH * GFX_HEIGHT]{};
+    bool vblank;
 
     uint8_t delayTimer;
     uint8_t soundTimer;

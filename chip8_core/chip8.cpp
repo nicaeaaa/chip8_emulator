@@ -284,8 +284,14 @@ void Chip8::decodeAndExecuteOpcode() {
         break;
 
         case 0xD000: { //DXYN: draw Vx, Vy, 
-            uint8_t vx = V[(opcode & 0x0F00) >> 8] % GFX_WIDTH;
-            uint8_t vy = V[(opcode & 0x00F0) >> 4] % GFX_HEIGHT;
+            if (!vblank) { //QUIRKS: disp.wait
+                pc -= 2;
+                break;
+            }
+            vblank = false;
+
+            uint8_t vx = V[(opcode & 0x0F00) >> 8] % GFX_WIDTH; //QUIRKS: CLIPPING with %
+            uint8_t vy = V[(opcode & 0x00F0) >> 4] % GFX_HEIGHT; // same here ^
             uint8_t height = opcode & 0x000F;
             uint8_t pixel;
 
@@ -449,6 +455,9 @@ bool Chip8::loadRom(const uint8_t* data, std::size_t size) {
 
 //a function to decrement timers
 void Chip8::tickTimers() {
+
+    vblank = true;
+
     if (delayTimer > 0) {
         --delayTimer;
     }
@@ -466,6 +475,8 @@ void Chip8::reset() {
     sp = 0;
 
     waitingKey = false;
+
+    vblank = true;
 
     // Clear the display
     for (int i = 0; i < GFX_WIDTH * GFX_HEIGHT; ++i) {

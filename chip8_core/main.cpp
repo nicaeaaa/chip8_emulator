@@ -87,8 +87,15 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
             else if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) {
-                int k = keyIndex(e.key.keysym.sym);
-                if (k >= 0) chip8.setKey(k, e.type == SDL_KEYDOWN);
+                if (e.key.keysym.sym == SDLK_BACKSPACE) {
+                    chip8.reset();
+                    if (!loadRomFile(chip8, argv[1])) return 1;
+
+                }
+                else {
+                    int k = keyIndex(e.key.keysym.sym);
+                    if (k >= 0) chip8.setKey(k, e.type == SDL_KEYDOWN);
+                }
             }
         }
 
@@ -97,6 +104,7 @@ int main(int argc, char** argv) {
 
         uint32_t pixels[GFX_WIDTH * GFX_HEIGHT];
         const uint8_t* g = chip8.getGraphics();
+
         for (unsigned i = 0; i < GFX_WIDTH * GFX_HEIGHT; ++i)
             pixels[i] = g[i] ? 0xFFFFFFFF : 0x000000FF;
 
