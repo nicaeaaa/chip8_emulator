@@ -10,10 +10,12 @@
 #include <cstring>
 
 const unsigned int FONTSET_SIZE = 80;
+const unsigned int HIFONTSET_SIZE = 100;
 const unsigned int FONTSET_START_ADDRESS = 0x50;
+const unsigned int FONTSET2_START_ADDRESS = 0xA0;
 const unsigned int PROGRAM_START_ADDRESS = 0x200;
 
-uint8_t fontset[FONTSET_SIZE] = {
+static const uint8_t fontset[FONTSET_SIZE] = {
     0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
     0x20, 0x60, 0x20, 0x20, 0x70, // 1
     0xF0, 0x10, 0xF0, 0x80, 0xF0, // 2
@@ -32,6 +34,19 @@ uint8_t fontset[FONTSET_SIZE] = {
     0xF0, 0x80, 0xF0, 0x80, 0x80  // F
 };
 
+static const uint8_t fontset2[HIFONTSET_SIZE] = {
+    0x00, 0x3C, 0x42, 0x42, 0x42, 0x42, 0x42, 0x42, 0x3C, 0x00, // 0
+    0x00, 0x08, 0x38, 0x08, 0x08, 0x08, 0x08, 0x08, 0x3E, 0x00, // 1
+    0x00, 0x38, 0x44, 0x04, 0x08, 0x10, 0x20, 0x44, 0x7C, 0x00, // 2
+    0x00, 0x38, 0x44, 0x04, 0x18, 0x04, 0x04, 0x44, 0x38, 0x00, // 3
+    0x00, 0x0C, 0x14, 0x24, 0x24, 0x7E, 0x04, 0x04, 0x0E, 0x00, // 4
+    0x00, 0x3E, 0x20, 0x20, 0x3C, 0x02, 0x02, 0x42, 0x3C, 0x00, // 5
+    0x00, 0x0E, 0x10, 0x20, 0x3C, 0x22, 0x22, 0x22, 0x1C, 0x00, // 6
+    0x00, 0x7E, 0x42, 0x02, 0x04, 0x04, 0x08, 0x08, 0x08, 0x00, // 7
+    0x00, 0x3C, 0x42, 0x42, 0x3C, 0x42, 0x42, 0x42, 0x3C, 0x00, // 8
+    0x00, 0x3C, 0x42, 0x42, 0x42, 0x3E, 0x02, 0x04, 0x78, 0x00, // 9    
+};
+
 Chip8::Chip8(uint32_t seed): randGen(seed), randDist{0, 255} {
     // pc = PROGRAM_START_ADDRESS; // Program counter starts at 0x200
     // I = 0;      // Index register starts at 0
@@ -40,8 +55,12 @@ Chip8::Chip8(uint32_t seed): randGen(seed), randDist{0, 255} {
 
     reset(); // Reset the Chip8 system
 
-    for (int i = 0; i < FONTSET_SIZE; ++i) { //0x50 - 0x9F
+    for (unsigned int i = 0; i < FONTSET_SIZE; ++i) { //0x50 - 0x9F
         memory[i + FONTSET_START_ADDRESS] = fontset[i]; // Load fontset into memory
+    }
+
+    for (unsigned int i = 0; i < HIFONTSET_SIZE; ++i) {
+        memory[i + FONTSET2_START_ADDRESS] = fontset2[i]; // Load Big font into memory
     }
 
     // delayTimer = 0;
@@ -50,6 +69,8 @@ Chip8::Chip8(uint32_t seed): randGen(seed), randDist{0, 255} {
 };
 
 void Chip8::emulateCycle() {
+    if (halted) return;
+
     fetchOpcode();
     decodeAndExecuteOpcode();
 
@@ -63,7 +84,8 @@ void Chip8::emulateCycle() {
 }
 
 void Chip8::fetchOpcode() {
-    opcode = (memory[pc] << 8) | memory[pc + 1];
+    pc &= 0xFFF;
+    opcode = (memory[pc & 0xFFF] << 8) | memory[(pc + 1) & 0xFFF];
     pc += 2;
 }
 
@@ -72,21 +94,62 @@ void Chip8::decodeAndExecuteOpcode() {
 
     switch (opcode & 0xF000) {
         case 0x0000:
-            switch (opcode & 0x00FF) {
+            if ((opcode & 0xFFF0) == 0x00C0) { // 00CN: Scroll down
+                uint8_t n = (opcode & 0x000F);
+                std::memmove(&gfx[n * curr_width], &gfx[0], (curr_height - n) * curr_width);
+                std::memset(&gfx[0], 0, n * curr_width);
+                break;
+            }
+            switch (opcode) {
                 case 0x00E0: // 00E0: Clear the display
-                    for (int i = 0; i < GFX_WIDTH * GFX_HEIGHT; ++i) {
-                        gfx[i] = 0;
-                    }
+                    clear_display();
                     break;
 
                 case 0x00EE: // 00EE: Return from subroutine
-                    // if (sp == 0) return; 
+                    if (sp == 0) {
+                        halted = true;
+                        break;
+                    } 
+
                     --sp;
                     pc = stack[sp];
                     break;
 
-                // default:
-                //     printf("Unknown opcode [0x0000]: 0x%X\n", opcode);
+                case 0x00FB: { // 00FB: Scroll right
+                    for (uint16_t j = 0; j < curr_height; ++j) {
+                        uint8_t *row = &gfx[j * curr_width];
+                        std::memmove(row + 4, row, curr_width - 4);
+                        std::memset(row, 0, 4);
+                    }
+                }
+                break;
+
+                case 0x00FC: { // 00FC: Scroll left
+                    for (uint16_t j = 0; j < curr_height; ++j) {
+                        uint8_t *row = &gfx[j * curr_width];
+                        std::memmove(row, row + 4, curr_width - 4);
+                        std::memset(row + curr_width - 4, 0, 4);
+                    }
+                }
+                break;
+
+                case 0x00FE: // 00FE: Low-res mode
+                    is_hires = false;
+                    curr_width = GFX_WIDTH;
+                    curr_height = GFX_HEIGHT;
+                    clear_display();
+                    break;
+
+                case 0x00FD: // exit
+                    halted = true;
+                    break;
+
+                case 0x00FF: // 00FF: Hi-res mode 
+                    is_hires = true;
+                    curr_width = GFX_WIDTH_HI;
+                    curr_height = GFX_HEIGHT_HI;
+                    clear_display();
+                    break;
             }
             break;
         
@@ -96,6 +159,10 @@ void Chip8::decodeAndExecuteOpcode() {
             break;
 
         case 0x2000:  //2NNN: call to subroutine at NNN
+            if (sp >= STACK_SIZE) {
+                halted = true;
+                break;
+            }
             stack[sp] = pc;
             ++sp;
             pc = opcode & 0x0FFF;
@@ -157,7 +224,7 @@ void Chip8::decodeAndExecuteOpcode() {
                     uint8_t vy = (opcode & 0x00F0) >> 4;
                     V[vx] = V[vx] | V[vy];
                     //VF_reset: QUIRKS
-                    V[0xF] = 0;
+                    if (quirks.vf_reset) V[0xF] = 0;
                 }
                 break;
 
@@ -166,7 +233,7 @@ void Chip8::decodeAndExecuteOpcode() {
                     uint8_t vy = (opcode & 0x00F0) >> 4;
                     V[vx] = V[vx] & V[vy];
                     //VF_reset: QUIRKS
-                    V[0xF] = 0;
+                    if (quirks.vf_reset) V[0xF] = 0;
                 }
                 break;
 
@@ -175,7 +242,7 @@ void Chip8::decodeAndExecuteOpcode() {
                     uint8_t vy = (opcode & 0x00F0) >> 4;
                     V[vx] = V[vx] ^ V[vy];
                     //VF_reset: QUIRKS
-                    V[0xF] = 0;
+                    if (quirks.vf_reset) V[0xF] = 0;
                 }
                 break;
 
@@ -217,7 +284,7 @@ void Chip8::decodeAndExecuteOpcode() {
                     uint8_t vx = (opcode & 0x0F00) >> 8;
                     uint8_t vy = (opcode & 0x00F0) >> 4;
                     // Shifting: QUIRKS
-                    V[vx] = V[vy];
+                    if (!quirks.shift_inplace) V[vx] = V[vy];
 
                     uint8_t borrow = (V[vx] & 0x0001);
 
@@ -245,7 +312,7 @@ void Chip8::decodeAndExecuteOpcode() {
                     uint8_t vx = (opcode & 0x0F00) >> 8;
                     uint8_t vy = (opcode & 0x00F0) >> 4;
                     // Shifting: QUIRKS
-                    V[vx] = V[vy];
+                    if (!quirks.shift_inplace) V[vx] = V[vy];
 
                     uint8_t borrow = (V[vx] & ~0x007F) >> 7;
  
@@ -273,7 +340,9 @@ void Chip8::decodeAndExecuteOpcode() {
         break;
 
         case 0xB000: { // BNNN: jump V0 address
-            pc = (opcode & 0x0FFF) + V[0x0];
+            uint8_t x = (opcode & 0x0F00) >> 8;
+            
+            pc = ((opcode & 0x0FFF) + (quirks.jumping ? V[x] : V[0x0])) & 0xFFF;
         }
         break;
 
@@ -283,36 +352,39 @@ void Chip8::decodeAndExecuteOpcode() {
         }
         break;
 
-        case 0xD000: { //DXYN: draw Vx, Vy, 
-            if (!vblank) { //QUIRKS: disp.wait
+        case 0xD000: { //DXYN: draw Vx, Vy ; DXY0
+            if (quirks.disp_wait && !vblank) { //QUIRKS: disp.wait
                 pc -= 2;
                 break;
             }
             vblank = false;
 
-            uint8_t vx = V[(opcode & 0x0F00) >> 8] % GFX_WIDTH; //QUIRKS: CLIPPING with %
-            uint8_t vy = V[(opcode & 0x00F0) >> 4] % GFX_HEIGHT; // same here ^
+            uint8_t vx = V[(opcode & 0x0F00) >> 8] % curr_width; //QUIRKS: CLIPPING with %: CHANGE LOGIC HERE IF IMPLEMENTING XOCHIP
+            uint8_t vy = V[(opcode & 0x00F0) >> 4] % curr_height; // same here ^
             uint8_t height = opcode & 0x000F;
-            uint8_t pixel;
+            // uint8_t pixel;
 
             V[0xF] = 0; // Reset VF (collision flag)
 
-            for (int yline = 0; yline < height; ++yline) {
-                if (vy + yline >= GFX_HEIGHT) break;
+            const int rows = (height == 0) ? 16 : height;
+            const int cols = (height == 0) ? 16 : 8;
 
-                pixel = memory[I + yline];
+            for (int yline = 0; yline < rows; ++yline) {
+                if (vy + yline >= curr_height) break;
 
-                for (int xline = 0; xline < 8; ++xline) {
-                    if (vx + xline >= GFX_WIDTH) break;
+                uint16_t row = (height == 0) ? (memory[(I + yline * 2) & 0xFFF] << 8) | memory[(I + yline * 2 + 1) & 0xFFF] : memory[(I + yline) & 0xFFF] << 8;
 
-                    if ((pixel & (0x80 >> xline)) != 0) { // Check if the pixel is set
-                        int index = (vx + xline) + (vy + yline) * GFX_WIDTH;
-                        
+                for (int xline = 0; xline < cols; ++xline) {
+                    if (vx + xline >= curr_width) break;
+
+                    if (row & (0x8000 >> xline)) { // Check if the pixel is set
+                        int index = (vx + xline) + (vy + yline) * curr_width;
+
                         if (gfx[index] == 1) {
                             V[0xF] = 1; // Set VF to 1 if there is a collision
                         }
-                        
-                        gfx[index] ^= 1; // XOR the pixel
+
+                        gfx[index] ^= 1; //XOR the pixel
                     }
                 }
             }
@@ -402,37 +474,59 @@ void Chip8::decodeAndExecuteOpcode() {
                 }
                 break;
 
-                case 0x0033: {
+                case 0x0030: { // BIG FONT
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    I = FONTSET2_START_ADDRESS + (V[vx] & 0xF) * 10;
+                }
+                break;
+
+                case 0x0033: { // BCD
                     uint8_t vx = (opcode & 0x0F00) >> 8;
                     uint8_t val = V[vx];
 
-                    memory[I + 2] = val % 10;
+                    memory[(I + 2) & 0xFFF] = val % 10;
                     val /= 10;
 
-                    memory[I + 1] = val % 10;
+                    memory[(I + 1) & 0xFFF] = val % 10;
                     val /= 10;
 
-                    memory[I] = val % 10;
+                    memory[I & 0xFFF] = val % 10;
                 }
                 break;
 
                 case 0x0055: { // LD[I] Vx, save V0-Vx to memory at I
                     uint8_t vx = (opcode & 0x0F00) >> 8;
-                    for (int i = 0; i <= vx; ++i) {
-                        memory[i + I] = V[i];
+                    for (uint16_t i = 0; i <= vx; ++i) {
+                        memory[(i + I) & 0xFFF] = V[i];
                     }
                     // MEMORY: QUIRKS
-                    I += vx + 1;
+                    if (quirks.mem_inc) I = (I + vx + 1) & 0xFFF;
                 }
                 break;
 
                 case 0x0065: { // LD Vx [I], load I to V0-Vx
                     uint8_t vx = (opcode & 0x0F00) >> 8;
-                    for (int i = 0; i <= vx; ++i) {
-                        V[i] = memory[i + I];
+                    for (uint16_t i = 0; i <= vx; ++i) {
+                        V[i] = memory[(i + I) & 0xFFF];
                     }
                     // MEMORY: QUIRKS
-                    I += vx + 1;
+                    if (quirks.mem_inc) I = (I + vx + 1) & 0xFFF;
+                }
+                break;
+
+                case 0x0075: { // Save user/RPL flags
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    for (int i = 0; i <= vx; ++i) {
+                        RPL[i] = V[i]; 
+                    }
+                }
+                break;
+
+                case 0x0085: { // Load user/RPL flags
+                    uint8_t vx = (opcode & 0x0F00) >> 8;
+                    for (int i = 0; i <= vx; ++i) {
+                        V[i] = RPL[i];
+                    }
                 }
                 break;
             }
@@ -477,19 +571,23 @@ void Chip8::reset() {
     waitingKey = false;
 
     vblank = true;
+    is_hires = false;
+    curr_width = GFX_WIDTH;
+    curr_height = GFX_HEIGHT;
 
     // Clear the display
-    for (int i = 0; i < GFX_WIDTH * GFX_HEIGHT; ++i) {
-        gfx[i] = 0;
-    }
+    clear_display();
+    // for (int i = 0; i < GFX_WIDTH * GFX_HEIGHT; ++i) {
+    //     gfx[i] = 0;
+    // }
 
     // Clear registers
-    for (int i = 0; i < REGISTER_COUNT; ++i) {
+    for (uint16_t i = 0; i < REGISTER_COUNT; ++i) {
         V[i] = 0;
     }
 
     // Clear the stack
-    for (int i = 0; i < STACK_SIZE; ++i) {
+    for (uint16_t i = 0; i < STACK_SIZE; ++i) {
         stack[i] = 0;
     }
 
@@ -498,10 +596,19 @@ void Chip8::reset() {
         memory[i] = 0;
     }
 
+    halted = false;
 
     delayTimer = 0;
     soundTimer = 0;
 
+}
+
+// Clear the display
+void Chip8::clear_display() {
+    // Clear the display
+    for (int i = 0; i < (GFX_WIDTH * 2) * (GFX_HEIGHT * 2); ++i) {
+        gfx[i] = 0;
+    }    
 }
 
 

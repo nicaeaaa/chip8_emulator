@@ -73,14 +73,20 @@ int main(int argc, char** argv) {
     const int SCALE = 12;
     SDL_Init(SDL_INIT_VIDEO);
     SDL_Window* win = SDL_CreateWindow("CHIP-8", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       GFX_WIDTH * SCALE, GFX_HEIGHT * SCALE, 0);
+                                       chip8.getWidth() * SCALE, chip8.getHeight() * SCALE, 0);
     SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC);
     SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA8888,
-                                         SDL_TEXTUREACCESS_STREAMING, GFX_WIDTH, GFX_HEIGHT);
+                                         SDL_TEXTUREACCESS_STREAMING, chip8.getWidth(), chip8.getHeight());
 
     const int CYCLES_PER_FRAME = 11;
     bool running = true;
     Uint32 next = SDL_GetTicks();
+
+
+    // Track current texture dimensions
+    unsigned texW = chip8.getWidth();
+    unsigned texH = chip8.getHeight();
+    std::vector<uint32_t> pixels(texW * texH);
 
     while (running) {
         SDL_Event e;
@@ -102,13 +108,24 @@ int main(int argc, char** argv) {
         for (int i = 0; i < CYCLES_PER_FRAME; ++i) chip8.emulateCycle();
         chip8.tickTimers();
 
-        uint32_t pixels[GFX_WIDTH * GFX_HEIGHT];
+        // Check if CHIP-8 switched between lores (64x32) and hires (128x64)
+        if (chip8.getWidth() != texW || chip8.getHeight() != texH) {
+            texW = chip8.getWidth();
+            texH = chip8.getHeight();
+            pixels.resize(texW * texH);
+
+            SDL_DestroyTexture(tex);
+            tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA8888,
+                                    SDL_TEXTUREACCESS_STREAMING, texW, texH);
+        }
+
+        uint32_t pixels[chip8.getWidth() * chip8.getHeight()];
         const uint8_t* g = chip8.getGraphics();
 
-        for (unsigned i = 0; i < GFX_WIDTH * GFX_HEIGHT; ++i)
+        for (unsigned i = 0; i < texW * texH; ++i)
             pixels[i] = g[i] ? 0xFFFFFFFF : 0x000000FF;
 
-        SDL_UpdateTexture(tex, nullptr, pixels, GFX_WIDTH * sizeof(uint32_t));
+        SDL_UpdateTexture(tex, nullptr, pixels, texW * sizeof(uint32_t));
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, tex, nullptr, nullptr);
         SDL_RenderPresent(ren);
